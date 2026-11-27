@@ -1255,6 +1255,17 @@ namespace Recepcion_MP
                     }
                 }
 
+                //20/11/2026 Exigir OC anticipada: si el proveedor/producto tiene anticipadas con saldo y no se selecciono
+                //ninguna (recuadro cerrado sin confirmar), no se permite guardar el recibo sin OC.
+                if (lblEstado.Text != "1" && SinOrdenAnticipada(lblOrdenG1.Text) && SinOrdenAnticipada(lblOrdenG2.Text) && HayAnticipadasConSaldo())
+                {
+                    MessageBox.Show("El proveedor " + txtprov_clave.Text.Trim() + " tiene órdenes de compra anticipadas con saldo para el producto " + txtprod_clave.Text.Trim() +
+                        ".\n\nNo se puede guardar el recibo sin relacionarlo a su orden anticipada.\nSeleccione la orden en la ventana que se abrirá a continuación, presione Guardar en esa ventana y vuelva a guardar el recibo.",
+                        "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    btnVerificar_Click(null, null);
+                    return;
+                }
+
                 //27/05/2021
                 //Validar que si se selecciono orden grado 1 o 2 esta tenga un valor para los campos de totalgrado 1 y 2
                 if (lblEstado.Text == "1")
@@ -1406,6 +1417,7 @@ namespace Recepcion_MP
 
                     #region SQL
                     SqlTransaction trx = null;
+                    string logOCA = "";
                     try
                     {
                         if (CBAjuste.Checked == true)
@@ -1756,6 +1768,11 @@ namespace Recepcion_MP
                         }
                         reader1.Dispose();
                         #endregion
+                        // 27/11/2026 La vinculación con la OC anticipada va DENTRO de la transacción: antes se hacía después del
+                        // commit y de la réplica/PDF/correo, y si algo de eso fallaba el recibo quedaba guardado sin OC (recibo 325579).
+                        if (lblEstado.Text == "1")
+                            logOCA = VincularOrdenesAnticipadas(trx);
+
                         // Fin de la transacción de SQL Server. Lo que sigue (réplica a Aguilares, correo, PDF) ya no retiene bloqueos.
                         // OJO: primero Commit y después Close; cerrar la conexión antes revierte la transacción.
                         trx.Commit();
@@ -1872,8 +1889,15 @@ namespace Recepcion_MP
                         
                         #endregion
 
-                        if (lblEstado.Text == "1")
-                            btnGuardaOCA_Click(null, null);
+                        // 27/11/2026 La OC ya se vinculó dentro de la transacción; aquí solo se deja el rastro en el log.
+                        if (logOCA != "")
+                        {
+                            try
+                            {
+                                Utilerias.Class1.registrar_movimiento3(DateTime.Now, Environment.MachineName, Utilerias.Class1.Usu_login, "A", "2.1", txtrecibo.Text, "Orden Anticipada", "SIPGAB", "", " Queries: " + logOCA);
+                            }
+                            catch { }
+                        }
 
                         #region actualiza en Internet en tb_det_flete
                         if (txtflete.Text.Trim() != "")
@@ -4777,6 +4801,51 @@ namespace Recepcion_MP
             //Verificar ordenes de compra anticipadas 24/05/2021
         }
 
+        // 20/11/2026 true si la etiqueta de OC esta vacia o en "0" (no hay OC anticipada asignada)
+        private bool SinOrdenAnticipada(string oc)
+        {
+            return string.IsNullOrWhiteSpace(oc) || oc.Trim() == "0";
+        }
+
+        // 20/11/2026 true si el proveedor/producto del recibo tiene OC anticipadas con saldo pendiente.
+        // Misma regla que btnVerificar_Click (saldo real desde tb_hist_recepcion). Si la consulta falla devuelve false
+        // para no bloquear la captura.
+        private bool HayAnticipadasConSaldo()
+        {
+            bool abrimos = false;
+            try
+            {
+                if (thisConnection.State != System.Data.ConnectionState.Open)
+                {
+                    thisConnection.Open();
+                    abrimos = true;
+                }
+                using (SqlCommand cmd = thisConnection.CreateCommand())
+                {
+                    cmd.CommandText = "SELECT ISNULL(SUM(CASE WHEN X.surtido_real < X.cantidad_oc THEN 1 ELSE 0 END), 0) FROM ( " +
+                        "SELECT B.cantidad_oc, CASE WHEN A.liquidacion = 'GRADO2' " +
+                        "THEN (SELECT ISNULL(sum(C.hrp_clase2), 0) FROM tb_hist_recepcion C WHERE C.hrp_numoc_g2 = A.numero_oc AND C.hrp_estatus <> 'C' AND C.prod_clave = B.prod_clave AND C.hrp_tipo_recepcion <> 'C') " +
+                        "ELSE (SELECT ISNULL(sum(C.hrp_clase1), 0) FROM tb_hist_recepcion C WHERE C.hrp_numoc = A.numero_oc AND C.hrp_estatus <> 'C' AND C.prod_clave = B.prod_clave AND C.hrp_tipo_recepcion <> 'C') END AS surtido_real " +
+                        "FROM tb_mstr_ordencompra A JOIN tb_det_ordenescompra B ON A.numero_oc = B.numero_oc " +
+                        "WHERE A.cveprov_oc = @prov AND B.prod_clave = @prod AND A.status_oc = 'A' AND A.factura_oc = 'MATERIAP' AND A.fecha_recepcion <= @hoy AND A.anticipada = '1' " +
+                        "AND A.liquidacion IN ('GRADO1', 'GRADO2') AND LEN(B.prod_clave) > 4 ) X";
+                    cmd.Parameters.AddWithValue("@prov", txtprov_clave.Text.Trim());
+                    cmd.Parameters.AddWithValue("@prod", txtprod_clave.Text.Trim());
+                    cmd.Parameters.AddWithValue("@hoy", DateTime.Now.Date);
+                    return Convert.ToInt32(cmd.ExecuteScalar()) > 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (abrimos && thisConnection.State == System.Data.ConnectionState.Open)
+                    thisConnection.Close();
+            }
+        }
+
         //private void dtpFechaRecoleccion_ValueChanged(object sender, EventArgs e)
         //{
         //    txtFechaRecoleccion.Text = Convert.ToDateTime(dtpFechaRecoleccion.Text).ToShortDateString();
@@ -4787,6 +4856,65 @@ namespace Recepcion_MP
         //    txtFechaRecepcion.Text = Convert.ToDateTime(dtpFechaRecepcion.Text).ToShortDateString();
         //}
 
+        // 27/11/2026 Vincula el recibo con la(s) OC anticipada(s) dentro de la transaccion del guardado: mismos cambios que
+        // btnGuardaOCA_Click (hrp_numoc, fecha_recepcion de la OC, surtido_oc y tb_det_anticipada_mp) pero con parametros y
+        // sin conexion propia. Si algo falla lanza la excepcion y el guardado completo se revierte. Devuelve el texto para el log.
+        private string VincularOrdenesAnticipadas(SqlTransaction trx)
+        {
+            string log = "";
+            int recibo = Convert.ToInt32(txtrecibo.Text);
+            string prod = txtprod_clave.Text;
+            DateTime fechaRecibo = Convert.ToDateTime(lbfecha.Text).Date;
+            DateTime hoy = DateTime.Now.Date;
+
+            for (int g = 1; g <= 2; g++)
+            {
+                string oc = (g == 1) ? lblOrdenG1.Text : lblOrdenG2.Text;
+                if (SinOrdenAnticipada(oc))
+                    continue;
+                decimal cajas = Convert.ToDecimal((g == 1) ? txttotalgrado1.Text : txttotalgrado2.Text);
+                string colHist = (g == 1) ? "hrp_numoc" : "hrp_numoc_g2";
+                string colGrado = (g == 1) ? "grado1" : "grado2";
+
+                using (SqlCommand c = NuevoCmd(thisConnection, trx))
+                {
+                    c.CommandText = "UPDATE tb_hist_recepcion SET " + colHist + " = @oc WHERE hrp_recibo = @rec AND hrp_tipo_recepcion = 'MP' AND prod_clave = @prod";
+                    c.Parameters.AddWithValue("@oc", oc.Trim());
+                    c.Parameters.AddWithValue("@rec", recibo);
+                    c.Parameters.AddWithValue("@prod", prod);
+                    if (c.ExecuteNonQuery() < 1)
+                        throw new Exception("No se pudo ligar la OC " + oc + ": el recibo " + recibo + " no existe en tb_hist_recepcion.");
+                }
+                using (SqlCommand c = NuevoCmd(thisConnection, trx))
+                {
+                    c.CommandText = "UPDATE tb_mstr_ordencompra SET fecha_recepcion = @fec WHERE numero_oc = @oc";
+                    c.Parameters.AddWithValue("@fec", fechaRecibo);
+                    c.Parameters.AddWithValue("@oc", oc.Trim());
+                    c.ExecuteNonQuery();
+                }
+                using (SqlCommand c = NuevoCmd(thisConnection, trx))
+                {
+                    c.CommandText = "UPDATE tb_det_ordenescompra SET surtido_oc = surtido_oc + @cajas WHERE numero_oc = @oc AND prod_clave = @prod";
+                    c.Parameters.AddWithValue("@cajas", cajas);
+                    c.Parameters.AddWithValue("@oc", oc.Trim());
+                    c.Parameters.AddWithValue("@prod", prod);
+                    c.ExecuteNonQuery();
+                }
+                using (SqlCommand c = NuevoCmd(thisConnection, trx))
+                {
+                    c.CommandText = "INSERT INTO tb_det_anticipada_mp(hrp_recibo, numero_oc, hrp_cantidad, hrp_fecha, " + colGrado + ") VALUES (@rec, @oc, @cajas, @hoy, '1')";
+                    c.Parameters.AddWithValue("@rec", recibo.ToString());
+                    c.Parameters.AddWithValue("@oc", oc.Trim());
+                    c.Parameters.AddWithValue("@cajas", cajas);
+                    c.Parameters.AddWithValue("@hoy", hoy);
+                    c.ExecuteNonQuery();
+                }
+                log += "G" + g + ": recibo " + recibo + " ligado a OC " + oc.Trim() + " cajas " + cajas.ToString("0.00") + " - ";
+            }
+            return log;
+        }
+
+        // OBSOLETO desde 27/11/2026: el boton esta oculto y el guardado ya no lo invoca (ver VincularOrdenesAnticipadas).
         private void btnGuardaOCA_Click(object sender, EventArgs e)
         {
             string queries = "";
