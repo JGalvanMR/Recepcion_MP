@@ -3459,6 +3459,18 @@ namespace Recepcion_MP
                                 btnimpre.Visible = true;
                                 btnemail.Visible = false;
                             }
+                            else if (estatus.Equals("P"))
+                            {
+                                // 01/12/2026 Recibo provisional: sin muestra ni precios; no se imprime la hoja ni se manda correo/PDF de evaluación.
+                                MessageBox.Show("El recibo " + txtrecibo.Text + " es PROVISIONAL (etiquetas impresas antes de capturar la muestra).\r\n" +
+                                                "Para completarlo: Alta, seleccione el mismo ticket, capture la muestra y guarde.\r\n" +
+                                                "Si ya no se va a usar, puede cancelarlo con CANCELAR RECIBO.", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                btncancelrecibo.Enabled = true;
+                                btnimpre.Visible = false;
+                                btnemail.Visible = false;
+                                BtnGenPDF.Visible = false;
+                                btneva.Enabled = false;
+                            }
                             else
                             {
                                 btncancelrecibo.Enabled = true;
@@ -3475,8 +3487,8 @@ namespace Recepcion_MP
                             return;
                         }
                         consulta = false;
-                        btnaddfile.Visible = true;
-                        btnpdf.Visible = true;                        
+                        btnaddfile.Visible = !estatus.Equals("P");
+                        btnpdf.Visible = !estatus.Equals("P");
                     }
                     catch (SqlException ex)
                     {

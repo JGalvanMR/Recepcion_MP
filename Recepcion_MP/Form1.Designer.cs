@@ -286,11 +286,12 @@
             this.btnEtiquetaProv.FlatAppearance.BorderColor = System.Drawing.Color.White;
             this.btnEtiquetaProv.FlatAppearance.BorderSize = 2;
             this.btnEtiquetaProv.FlatAppearance.MouseOverBackColor = System.Drawing.Color.White;
-            this.btnEtiquetaProv.Font = new System.Drawing.Font("Lucida Sans Unicode", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.btnEtiquetaProv.Font = new System.Drawing.Font("Lucida Sans Unicode", 7F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.btnEtiquetaProv.ForeColor = System.Drawing.Color.Black;
-            this.btnEtiquetaProv.Location = new System.Drawing.Point(946, 64);
+            this.btnEtiquetaProv.Location = new System.Drawing.Point(943, 64);
             this.btnEtiquetaProv.Name = "btnEtiquetaProv";
-            this.btnEtiquetaProv.Size = new System.Drawing.Size(72, 27);
+            this.btnEtiquetaProv.Padding = new System.Windows.Forms.Padding(0);
+            this.btnEtiquetaProv.Size = new System.Drawing.Size(77, 27);
             this.btnEtiquetaProv.TabIndex = 551;
             this.btnEtiquetaProv.Text = "ETIQUETAS";
             this.toolTip1.SetToolTip(this.btnEtiquetaProv, "Imprimir las etiquetas del bin sin esperar la muestra (crea un recibo provisional)");
