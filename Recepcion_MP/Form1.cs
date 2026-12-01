@@ -204,6 +204,7 @@ namespace Recepcion_MP
                 btnConsulta.Enabled = false;
                 btnCancel.Enabled = true;
                 btnGuardar.Enabled = true;
+                btnEtiquetaProv.Enabled = true;
             }
             catch (SqlException ex)
             {
@@ -575,7 +576,7 @@ namespace Recepcion_MP
 
                 cmnd1 = thisConnection.CreateCommand();
                 cmnd1.CommandText = "select top 1 rmp_precio_grado1, rmp_precio_grado2 from tb_mstr_recepcion_mp where prov_clave= '" + txtprov_clave.Text + "' " +
-                                  "and prod_clave = '" + txtprod_clave.Text + "' order by rmp_fecha desc";
+                                  "and prod_clave = '" + txtprod_clave.Text + "' and ISNULL(rmp_estatus, '') <> 'P' order by rmp_fecha desc";
                 reader1 = cmnd1.ExecuteReader();
                 while (reader1.Read())
                 {
@@ -1058,6 +1059,265 @@ namespace Recepcion_MP
             catch { }
         }
 
+        private void MostrarEtiquetasRecepcion()
+        {
+            Imprimir_etiqueta impeti = new Imprimir_etiqueta();
+            Imprimir_etiqueta.recibo = txtrecibo.Text;
+            Imprimir_etiqueta.fecha = lbfecha.Text;
+            Imprimir_etiqueta.numenvase = txtrmpnumenvase.Text;
+            Imprimir_etiqueta.producto = txtprod.Text;
+            Imprimir_etiqueta.proveedor = txtprov.Text;
+            Imprimir_etiqueta.rancho = txtrancho.Text;
+            Imprimir_etiqueta.tabla = txttabla.Text;
+            Imprimir_etiqueta.evaluador = txtevaluador.Text;
+            if (CBvariedad.SelectedIndex != -1)
+                Imprimir_etiqueta.variedad = CBvariedad.SelectedItem.ToString();
+
+            Imprimir_etiqueta.observa = txtobs.Text;
+            Imprimir_etiqueta.num_viaje = txtnumviaje.Text;
+            Imprimir_etiqueta.num_tar = num_tarima;
+            impeti.ShowDialog();
+        }
+
+        #region Recibo provisional (01/12/2026): etiquetas del bin sin esperar la muestra
+        // El recibo provisional vive SOLO en tb_mstr_recepcion_mp con rmp_estatus = 'P' (muestra y precios en 0, sin fila en
+        // tb_hist_recepcion, sin inventario, envases, OC ni ticket de báscula). Al guardar el recibo completo se completa con UPDATE
+        // (mismo número de recibo, el de la etiqueta) y recién ahí se afecta todo lo demás. Se enlaza por ticket + producto + flete.
+
+        private static string Sq(string s) { return (s ?? "").Replace("'", "''"); }
+        private static string Q(string s) { return "'" + Sq(s) + "'"; }
+        private static decimal Num(string s)
+        {
+            decimal d;
+            return decimal.TryParse((s ?? "").Trim(), NumberStyles.Any, CultureInfo.CurrentCulture, out d) ? d : 0;
+        }
+        private static string Dc(string s) { return Num(s).ToString(CultureInfo.InvariantCulture); }
+        private decimal MuestraDen()
+        {
+            decimal m;
+            return decimal.TryParse(txtmuestrakg.Text, out m) && m != 0 ? m : 1;
+        }
+
+        private int BuscarProvisional(SqlTransaction trx)
+        {
+            SqlCommand c = NuevoCmd(thisConnection, trx);
+            c.CommandText = "select top 1 rmp_recibo from tb_mstr_recepcion_mp where rmp_estatus = 'P' and rmp_ticket = " + Q(ticket.SelectedItem.ToString().Trim()) +
+                            " and prod_clave = " + Q(txtprod_clave.Text) + " and rmp_flete = " + Q(txtflete.Text) + " order by rmp_recibo desc";
+            object o = c.ExecuteScalar();
+            return (o == null || o == DBNull.Value) ? 0 : Convert.ToInt32(o);
+        }
+
+        // Columnas de tb_mstr_recepcion_mp en el mismo orden que el INSERT del guardado. prov = true: valores de la muestra en 0.
+        private List<string[]> ColumnasMaestro(bool prov)
+        {
+            string aj = CBAjuste.Checked ? "TR" : ajuste;
+            string sob = cbsobinsp.Checked ? "S" : "N";
+            string contr = cbcontrato.SelectedIndex == -1 ? "" : cbcontrato.SelectedItem.ToString().Trim();
+            string moneda = CBMoneda.SelectedItem == null ? "" : CBMoneda.SelectedItem.ToString().Trim();
+            string evalu = cbevaluacion.SelectedItem == null ? "" : cbevaluacion.SelectedItem.ToString();
+            string cleti = lbcletiqueta.Text.Length >= 5 ? lbcletiqueta.Text.Substring(0, 5) : lbcletiqueta.Text;
+            string hora = txthora.Text.Trim() != "" ? txthora.Text : DateTime.Now.ToString("HH:mm:ss");
+            string cero = "0";
+            List<string[]> c = new List<string[]>();
+            Action<string, string> a = delegate (string col, string val) { c.Add(new string[] { col, val }); };
+
+            a("rmp_fecha", Q(lbfecha.Text));
+            a("rmp_ticket", Q(ticket.SelectedItem.ToString().Trim()));
+            a("rmp_flete", Q(txtflete.Text));
+            a("prov_clave", Q(txtprov_clave.Text));
+            a("rch_clave", Q(txtrch_clave.Text));
+            a("tbl_clave", Q(txttbl_clave.Text));
+            a("mp_codigo", Q(txtcodigo_clave.Text));
+            a("prod_clave", Q(txtprod_clave.Text));
+            a("lin_clave", Q(linea));
+            a("vari_clave", Q(txtvar_clave.Text));
+            a("rmp_peso_bruto", Dc(txtpesobruto.Text));
+            a("rmp_tara", Dc(txttaracamion.Text));
+            a("env_clave", Q(env_clave));
+            a("rmp_num_envase", Dc(txtrmpnumenvase.Text));
+            a("rmp_hoja", prov ? cero : Dc(txthoja.Text));
+            a("rmp_pata", prov ? cero : Dc(txtpata.Text));
+            a("rmp_muestra", prov ? cero : Dc(txtmuestrakg.Text));
+            a("rmp_clase1", prov ? cero : Dc(txtgrado1.Text));
+            a("rmp_clase2", prov ? cero : Dc(txtgrado2.Text));
+            a("rmp_defectos", prov ? cero : Dc(txtdefectos.Text));
+            a("rmp_observaciones", Q(txtobs.Text));
+            a("rmp_pesador", Q(txtpesador.Text));
+            a("rmp_evaluador", Q(txtevaluador.Text));
+            a("rmp_precio_grado1", prov ? cero : Dc(txtpreciogrado1.Text));
+            a("rmp_precio_grado2", prov ? cero : Dc(txtpreciogrado2.Text));
+            a("rmp_pretot_grado1", prov ? cero : Dc(lbpretotgrado1.Text));
+            a("rmp_pretot_grado2", prov ? cero : Dc(lbpretotgrado2.Text));
+            a("mp_cve_fecha", Q(cleti));
+            a("mp_viaje", Dc(txtnumviaje.Text));
+            a("rmp_estatus", prov ? "'P'" : "' '");
+            a("tbl_vieja", "' '");
+            a("rmp_hora", Q(hora));
+            a("inicio_captura", Q(DateTime.Now.ToString()));
+            a("rmp_campo_insectos", prov ? cero : Dc(txtnumins.Text));
+            a("rmp_campo_descripcion", prov ? "''" : Q(txtdescrip.Text.Trim()));
+            a("rmp_campo_pza_menor5", prov ? cero : Dc(txtpzsmenor5.Text));
+            a("rmp_pzas_muestra", prov ? cero : Dc(txtpzsxmuestra.Text));
+            a("rmp_tipo", Q(aj));
+            a("rmp_sobre_insp", Q(sob));
+            a("um_clave", Q(moneda));
+            a("rmp_evaluacion", Q(evalu));
+            a("folio_no_conformidad", prov ? "''" : Q(txtfolnocon.Text));
+            a("rmp_pzs_x_canastillas", prov ? "'0'" : Q(txtpzsxcana.Text));
+            a("contrato_proveedor", Q(contr));
+            a("rmp_importada", ChkImport.Checked ? "'1'" : "'0'");
+            a("rmp_tc", Dc(TxtTipoCam.Text));   // columna numeric: una cadena vacía no convierte
+            a("rmp_fechatc", Q(LblFecTC.Text));
+            a("rmp_paisorigen", Q(TxtPaisOrigen.Text));
+            a("rmp_numtar", Q(TxtTar.Text));
+            a("rmp_pedimento", Q(txtnumped.Text.Trim()));
+            return c;
+        }
+
+        private string SqlInsertMaestro(bool prov)
+        {
+            List<string[]> c = ColumnasMaestro(prov);
+            return "INSERT INTO tb_mstr_recepcion_mp (" + string.Join(", ", c.Select(x => x[0]).ToArray()) + ") values (" +
+                   string.Join(", ", c.Select(x => x[1]).ToArray()) + ") select scope_identity()";
+        }
+
+        // UPDATE del provisional. No toca rmp_hora ni inicio_captura (la hora de recepción es la del provisional).
+        private string SqlUpdateMaestro(int rec, bool prov)
+        {
+            List<string[]> c = ColumnasMaestro(prov);
+            return "update tb_mstr_recepcion_mp set " +
+                   string.Join(", ", c.Where(x => x[0] != "rmp_hora" && x[0] != "inicio_captura").Select(x => x[0] + " = " + x[1]).ToArray()) +
+                   " where rmp_recibo = " + rec + " and rmp_estatus = 'P'";
+        }
+
+        private void btnEtiquetaProv_Click(object sender, EventArgs e)
+        {
+            if (opcion != 1 || consul == "S") return;
+
+            int ntar;
+            if (ticket.SelectedItem == null || txtprod_clave.Text.Trim() == "")
+            {
+                MessageBox.Show("Primero seleccione el ticket de báscula y el producto", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (!int.TryParse(TxtTar.Text, out ntar) || ntar <= 0)
+            {
+                MessageBox.Show("Falta Capturar La Cantidad de Tarimas Recibidas", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                TxtTar.Focus();
+                return;
+            }
+            if (txtprov_clave.Text == "AJUSTE")
+            {
+                MessageBox.Show("Favor de seleccionar el ajuste", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                CBAjuste.Focus();
+                return;
+            }
+            if (txtprov_clave.Text.Trim() == "" || txtrch_clave.Text.Trim() == "" || txttbl_clave.Text.Trim() == "" ||
+                txtprov.Text.Trim() == "" || txtrancho.Text.Trim() == "" || txttabla.Text.Trim() == "")
+            {
+                MessageBox.Show("Falta por capturar alguno de los siguientes datos proveedor, rancho y/o tabla", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Stop);
+                return;
+            }
+            if (txtvar_clave.Text.Trim() == "" || CBvariedad.Text.Trim() == "")
+            {
+                MessageBox.Show("Falta por capturar la Variedad, Favor de Verificar la Información ", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Stop);
+                return;
+            }
+            if (Num(txtpesobruto.Text) <= 0 || Num(txttaracamion.Text) <= 0)
+            {
+                MessageBox.Show("Falta capturar el peso bruto y la tara de la báscula", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                txtpesobruto.Focus();
+                return;
+            }
+            if (Num(txtrmpnumenvase.Text) <= 0)
+            {
+                MessageBox.Show("Falta el número de cajas del recibo", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            SqlTransaction trx = null;
+            int rec = 0;
+            bool nuevo = false;
+            try
+            {
+                thisConnection.Open();
+                trx = thisConnection.BeginTransaction();
+                rec = BuscarProvisional(trx);
+                SqlCommand cmd = NuevoCmd(thisConnection, trx);
+                if (rec == 0)
+                {
+                    cmd.CommandText = SqlInsertMaestro(true);
+                    rec = Convert.ToInt32(cmd.ExecuteScalar());
+                    nuevo = true;
+                }
+                else
+                {
+                    // Ya había un provisional de este ticket: se actualizan sus datos (cajas, variedad, etc.) para que la etiqueta coincida.
+                    cmd.CommandText = SqlUpdateMaestro(rec, true);
+                    cmd.ExecuteNonQuery();
+                }
+                trx.Commit();
+                trx = null;
+                thisConnection.Close();
+            }
+            catch (Exception ex)
+            {
+                if (trx != null) { try { trx.Rollback(); } catch { } }
+                thisConnection.Close();
+                AvisoError("sistemas@mrlucky.com.mx", ex.ToString());
+                MessageBox.Show("No se pudo crear el recibo provisional para las etiquetas:\r\n" + ex.Message, "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            txtrecibo.Text = rec.ToString();
+            try
+            {
+                Utilerias.Class1.registrar_movimiento(DateTime.Now, Environment.MachineName, Utilerias.Class1.Usu_login, "A", "2.1", rec.ToString(),
+                    (nuevo ? "RECIBO PROVISIONAL DE MP " : "ACTUALIZA RECIBO PROVISIONAL DE MP ") + rec, "SIPGAB");
+            }
+            catch { }
+            MostrarEtiquetasRecepcion();
+        }
+
+        // Cancelar un provisional NO debe revertir inventario, envases ni OC (nunca se afectaron): solo se marca el maestro como 'F'.
+        private bool CancelarSiEsProvisional()
+        {
+            int rec;
+            if (!int.TryParse(txtrecibo.Text.Trim(), out rec)) return false;
+            try
+            {
+                thisConnection.Open();
+                SqlCommand c = thisConnection.CreateCommand();
+                c.CommandText = "select count(*) from tb_mstr_recepcion_mp where rmp_recibo = " + rec + " and rmp_estatus = 'P'";
+                bool esProv = Convert.ToInt32(c.ExecuteScalar()) > 0;
+                if (esProv)
+                {
+                    c = thisConnection.CreateCommand();
+                    c.CommandText = "update tb_mstr_recepcion_mp set rmp_estatus = 'F' where rmp_recibo = " + rec + " and rmp_estatus = 'P'";
+                    c.ExecuteNonQuery();
+                }
+                thisConnection.Close();
+                if (!esProv) return false;
+                try
+                {
+                    Utilerias.Class1.registrar_movimiento(DateTime.Now, Environment.MachineName, Utilerias.Class1.Usu_login, "C", "2.1", rec.ToString(),
+                        "CANCELA RECIBO PROVISIONAL DE MP " + rec, "SIPGAB");
+                }
+                catch { }
+                MessageBox.Show("El recibo provisional " + rec + " se canceló (no había afectado inventario, envases ni órdenes de compra).", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                btnCancel_Click(null, null);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                thisConnection.Close();
+                AvisoError("sistemas@mrlucky.com.mx", ex.ToString());
+                MessageBox.Show(ex.ToString(), "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return true; // ante error no se continúa con la cancelación normal
+            }
+        }
+        #endregion
+
         private void btnGuardar_Click(object sender, EventArgs e)
         {            
             #region opción 1 guardar
@@ -1398,6 +1658,7 @@ namespace Recepcion_MP
                 else
                     sobre_insp = "N";
                 btnGuardar.Enabled = false;
+                btnEtiquetaProv.Enabled = false;
                 
 
                 if (Convert.ToDecimal(txtpesobruto.Text) > 0 && (Convert.ToDecimal(txtpesoutil.Text) >= Convert.ToDecimal(txttotalkg.Text) || Convert.ToDecimal(txtpesoutil.Text) <= Convert.ToDecimal(txttotalkg.Text)))
@@ -1418,6 +1679,7 @@ namespace Recepcion_MP
                     #region SQL
                     SqlTransaction trx = null;
                     string logOCA = "";
+                    bool completoProvisional = false;
                     try
                     {
                         if (CBAjuste.Checked == true)
@@ -1469,7 +1731,19 @@ namespace Recepcion_MP
                                           "" + Convert.ToDecimal(txtpzsmenor5.Text) + ", " + Convert.ToInt32(txtpzsxmuestra.Text) + ", '" + ajuste + "', '" + sobre_insp + "', " +
                                           "'" + CBMoneda.SelectedItem.ToString().Trim() + "', '" + cbevaluacion.SelectedItem.ToString() + "', '" + txtfolnocon.Text + "', " +
                                           "'" + txtpzsxcana.Text + "', '" + contrato + "','" + mImport + "','" + TxtTipoCam.Text + "','" + LblFecTC.Text + "','" + TxtPaisOrigen.Text + "','" + TxtTar.Text  +"','"+ txtnumped.Text.Trim()+"') select scope_identity()";
-                        txtrecibo.Text = Convert.ToString(cmnd1.ExecuteScalar());
+                        // 01/12/2026 Si este ticket ya tiene recibo provisional (etiquetas impresas antes de la muestra) se completa ese mismo
+                        // recibo con UPDATE: conserva el número de la etiqueta y su hora de recepción. Si no, se inserta como siempre.
+                        int recProv = BuscarProvisional(trx);
+                        if (recProv > 0)
+                        {
+                            cmnd1.CommandText = SqlUpdateMaestro(recProv, false);
+                            if (cmnd1.ExecuteNonQuery() != 1)
+                                throw new Exception("No se pudo completar el recibo provisional " + recProv + " (ya no está pendiente).");
+                            txtrecibo.Text = recProv.ToString();
+                            completoProvisional = true;
+                        }
+                        else
+                            txtrecibo.Text = Convert.ToString(cmnd1.ExecuteScalar());
                         #endregion
 
                         #region guarda en tb_mstr_danos
@@ -1778,6 +2052,11 @@ namespace Recepcion_MP
                         trx.Commit();
                         trx = null;
                         thisConnection.Close();
+
+                        // 01/12/2026 La etiqueta del bin va aquí, antes de la réplica a Aguilares, el flete en Internet,
+                        // la bitácora, la hoja y el correo/PDF, para que Materia Prima la imprima sin esperar esos pasos.
+                        if (!completoProvisional)   // si venía de un provisional, las etiquetas ya se imprimieron
+                            MostrarEtiquetasRecepcion();
 
                         #region Guardo el Recibo en la Tabla de Aguilares RCC 19 de Abril 2022
                             string Replica = "N";
@@ -2198,25 +2477,9 @@ namespace Recepcion_MP
                         //VistaPrevia.Show();                     
                     }
 
+                    // 01/12/2026 Las etiquetas ya se mostraron justo después del Commit (ver MostrarEtiquetasRecepcion);
+                    // aquí solo queda el correo/PDF, que antes retrasaba la impresión de la etiqueta del bin.
                     btnemail_Click(sender, e);
-
-                    //abre la ventana para la impresión de etiquetas
-                    Imprimir_etiqueta impeti = new Imprimir_etiqueta();
-                    Imprimir_etiqueta.recibo = txtrecibo.Text;
-                    Imprimir_etiqueta.fecha = lbfecha.Text;
-                    Imprimir_etiqueta.numenvase = txtrmpnumenvase.Text;
-                    Imprimir_etiqueta.producto = txtprod.Text;
-                    Imprimir_etiqueta.proveedor = txtprov.Text;
-                    Imprimir_etiqueta.rancho = txtrancho.Text;
-                    Imprimir_etiqueta.tabla = txttabla.Text;
-                    Imprimir_etiqueta.evaluador = txtevaluador.Text;
-                    if (CBvariedad.SelectedIndex != -1)
-                        Imprimir_etiqueta.variedad = CBvariedad.SelectedItem.ToString();
-
-                    Imprimir_etiqueta.observa = txtobs.Text;
-                    Imprimir_etiqueta.num_viaje = txtnumviaje.Text;
-                    Imprimir_etiqueta.num_tar = num_tarima;
-                    impeti.ShowDialog();
                 }
                 else
                 {
@@ -2274,6 +2537,7 @@ namespace Recepcion_MP
             txtprod.Enabled = false;
             CBvariedad.Enabled = false;
             btnGuardar.Enabled = false;
+            btnEtiquetaProv.Enabled = false;
             btnCancel.Enabled = false;
             btnAlta.Enabled = true;
             btnConsulta.Enabled = true;
@@ -2832,6 +3096,7 @@ namespace Recepcion_MP
         private void btnConsulta_Click(object sender, EventArgs e)
         {
             btnGuardar.Enabled = false;
+            btnEtiquetaProv.Enabled = false;
             btnConsulta.Enabled = false;
             btnAlta.Enabled = false;
             btnCancel.Enabled = true;            
@@ -3146,13 +3411,14 @@ namespace Recepcion_MP
                                 txtpesoutil.Text = (Convert.ToDecimal(txtpesoneto.Text) - (Convert.ToDecimal(txtcalpata.Text) + Convert.ToDecimal(txtcalhoja.Text))).ToString("###,###,###.00");
                             }
 
-                            txtporgrado1.Text = ((Convert.ToDecimal(txtgrado1.Text) * 100) / Convert.ToDecimal(txtmuestrakg.Text)).ToString("###,###,###.00");
+                            // 01/12/2026 MuestraDen(): un recibo provisional tiene muestra 0 y la división fallaba
+                            txtporgrado1.Text = ((Convert.ToDecimal(txtgrado1.Text) * 100) / MuestraDen()).ToString("###,###,###.00");
                             txttotalgrado1.Text = ((Convert.ToDecimal(txtporgrado1.Text) / 100) * Convert.ToDecimal(txtpesoutil.Text)).ToString("###,###,###.00");
 
-                            txtporgrado2.Text = ((Convert.ToDecimal(txtgrado2.Text) * 100) / Convert.ToDecimal(txtmuestrakg.Text)).ToString("###,###,###.00");
+                            txtporgrado2.Text = ((Convert.ToDecimal(txtgrado2.Text) * 100) / MuestraDen()).ToString("###,###,###.00");
                             txttotalgrado2.Text = ((Convert.ToDecimal(txtporgrado2.Text) / 100) * Convert.ToDecimal(txtpesoutil.Text)).ToString("###,###,###.00");
 
-                            txtpordef.Text = ((Convert.ToDecimal(txtdefectos.Text) * 100) / Convert.ToDecimal(txtmuestrakg.Text)).ToString("###,###,###.00");
+                            txtpordef.Text = ((Convert.ToDecimal(txtdefectos.Text) * 100) / MuestraDen()).ToString("###,###,###.00");
                             txttotaldef.Text = ((Convert.ToDecimal(txtpordef.Text) / 100) * Convert.ToDecimal(txtpesoutil.Text)).ToString("###,###,###.00");
 
                             txttotal.Text = (Convert.ToDecimal(txtgrado1.Text) + Convert.ToDecimal(txtgrado2.Text) + Convert.ToDecimal(txtdefectos.Text)).ToString("###,###,###.00");
@@ -3296,6 +3562,7 @@ namespace Recepcion_MP
         {
             if (MessageBox.Show("¿Realmente desea cancelar esta recepción?", "AVISO", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
             {                
+                if (CancelarSiEsProvisional()) return;   // 01/12/2026 un provisional no revierte inventario/envases/OC
                 #region SQL
                 try
                 {
@@ -3669,6 +3936,7 @@ namespace Recepcion_MP
             btncancelrecibo.Enabled = false;
             btnCancel.Enabled = false;
             btnGuardar.Enabled = false;
+            btnEtiquetaProv.Enabled = false;
             btnimpre.Visible = false;
             btnemail.Visible = false;
             CBAjuste.Enabled = false;
@@ -4677,7 +4945,7 @@ namespace Recepcion_MP
         private string TraeUltPrecio(string mcve)
         {
             string mPre = "";
-            string Cadena = "SELECT TOP 1 rmp_precio_grado1, rmp_precio_grado2 FROM tb_mstr_recepcion_mp WHERE prod_clave = '" + mcve + "'" +
+            string Cadena = "SELECT TOP 1 rmp_precio_grado1, rmp_precio_grado2 FROM tb_mstr_recepcion_mp WHERE prod_clave = '" + mcve + "' AND ISNULL(rmp_estatus, '') <> 'P'" +
                             " ORDER BY rmp_fecha DESC ";
             SqlCommand cmd = new SqlCommand(Cadena, thisConnection);
             reader1 = cmd.ExecuteReader();

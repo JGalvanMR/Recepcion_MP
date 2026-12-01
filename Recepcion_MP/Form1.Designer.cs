@@ -37,6 +37,7 @@
             this.lbcab = new System.Windows.Forms.Label();
             this.btnCancel = new System.Windows.Forms.Button();
             this.btnGuardar = new System.Windows.Forms.Button();
+            this.btnEtiquetaProv = new System.Windows.Forms.Button();
             this.btnConsulta = new System.Windows.Forms.Button();
             this.btnAlta = new System.Windows.Forms.Button();
             this.btncancelrecibo = new System.Windows.Forms.Button();
@@ -277,6 +278,24 @@
             this.btnGuardar.Text = "GUARDAR";
             this.btnGuardar.UseVisualStyleBackColor = false;
             this.btnGuardar.Click += new System.EventHandler(this.btnGuardar_Click);
+            // 
+            // btnEtiquetaProv
+            // 
+            this.btnEtiquetaProv.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(255)))), ((int)(((byte)(224)))), ((int)(((byte)(192)))));
+            this.btnEtiquetaProv.Enabled = false;
+            this.btnEtiquetaProv.FlatAppearance.BorderColor = System.Drawing.Color.White;
+            this.btnEtiquetaProv.FlatAppearance.BorderSize = 2;
+            this.btnEtiquetaProv.FlatAppearance.MouseOverBackColor = System.Drawing.Color.White;
+            this.btnEtiquetaProv.Font = new System.Drawing.Font("Lucida Sans Unicode", 8F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.btnEtiquetaProv.ForeColor = System.Drawing.Color.Black;
+            this.btnEtiquetaProv.Location = new System.Drawing.Point(946, 64);
+            this.btnEtiquetaProv.Name = "btnEtiquetaProv";
+            this.btnEtiquetaProv.Size = new System.Drawing.Size(72, 27);
+            this.btnEtiquetaProv.TabIndex = 551;
+            this.btnEtiquetaProv.Text = "ETIQUETAS";
+            this.toolTip1.SetToolTip(this.btnEtiquetaProv, "Imprimir las etiquetas del bin sin esperar la muestra (crea un recibo provisional)");
+            this.btnEtiquetaProv.UseVisualStyleBackColor = false;
+            this.btnEtiquetaProv.Click += new System.EventHandler(this.btnEtiquetaProv_Click);
             // 
             // btnConsulta
             // 
@@ -2577,6 +2596,7 @@
             this.Controls.Add(this.btncancelrecibo);
             this.Controls.Add(this.btnCancel);
             this.Controls.Add(this.btnGuardar);
+            this.Controls.Add(this.btnEtiquetaProv);
             this.Controls.Add(this.btnConsulta);
             this.Controls.Add(this.btnAlta);
             this.Controls.Add(this.PBbtnsalir);
@@ -2611,6 +2631,7 @@
         private System.Windows.Forms.PictureBox PBbtnsalir;
         private System.Windows.Forms.Button btnCancel;
         private System.Windows.Forms.Button btnGuardar;
+        private System.Windows.Forms.Button btnEtiquetaProv;
         private System.Windows.Forms.Button btnConsulta;
         private System.Windows.Forms.Button btnAlta;
         private System.Windows.Forms.Button btncancelrecibo;
