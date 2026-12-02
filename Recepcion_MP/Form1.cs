@@ -595,7 +595,17 @@ namespace Recepcion_MP
                     cbcontrato.Items.Add(reader1.GetValue(0).ToString().Trim());
 
                 reader1.Dispose();
+
+                // 02/12/2026 Si este ticket/producto ya tiene recibo provisional (etiquetas ya impresas), mostrar ese
+                // número y no el consecutivo nuevo; el guardado lo completará (UPDATE) con el mismo número.
+                int recProvSel = BuscarProvisional(null);
                 thisConnection.Close();
+                if (recProvSel > 0)
+                {
+                    txtrecibo.Text = recProvSel.ToString();
+                    MessageBox.Show("Este ticket ya tiene el recibo PROVISIONAL " + recProvSel + " (etiquetas ya impresas).\r\n" +
+                                    "Capture la muestra y demás datos y guarde: se completará ese mismo recibo, no se generará uno nuevo.", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
 
                 //Verificar ordenes de compra anticipadas 24/05/2021
                 btnVerificar_Click(null, null);
@@ -3462,9 +3472,17 @@ namespace Recepcion_MP
                             else if (estatus.Equals("P"))
                             {
                                 // 01/12/2026 Recibo provisional: sin muestra ni precios; no se imprime la hoja ni se manda correo/PDF de evaluación.
-                                MessageBox.Show("El recibo " + txtrecibo.Text + " es PROVISIONAL (etiquetas impresas antes de capturar la muestra).\r\n" +
-                                                "Para completarlo: Alta, seleccione el mismo ticket, capture la muestra y guarde.\r\n" +
-                                                "Si ya no se va a usar, puede cancelarlo con CANCELAR RECIBO.", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                string tkP = ticket.Items.Count > 0 ? ticket.Items[0].ToString().Trim() : "";
+                                string prodP = txtprod_clave.Text.Trim();
+                                string fleteP = txtflete.Text.Trim();
+                                if (MessageBox.Show("El recibo " + txtrecibo.Text + " es PROVISIONAL (etiquetas impresas antes de capturar la muestra).\r\n\r\n" +
+                                                "¿Desea completar la captura ahora? Se abrirá el Alta con el mismo ticket para capturar muestra, hoja, pata, moneda, etc. y guardar; se conserva el mismo número de recibo.\r\n\r\n" +
+                                                "Si elige No, solo se muestra en consulta (puede cancelarlo con CANCELAR RECIBO).", "AVISO", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes
+                                    && CompletarProvisional(tkP, prodP, fleteP))
+                                {
+                                    consulta = false;
+                                    return;
+                                }
                                 btncancelrecibo.Enabled = true;
                                 btnimpre.Visible = false;
                                 btnemail.Visible = false;
@@ -3506,6 +3524,32 @@ namespace Recepcion_MP
                     }    
                 }//if mayor a 0
             }//if tecla enter
+        }
+
+        // 02/12/2026 Desde la consulta de un recibo provisional: reinicia la pantalla, entra a Alta y deja
+        // seleccionado el mismo ticket/producto para que se carguen los datos de báscula, grids y campos editables.
+        private bool CompletarProvisional(string tk, string prod, string flete)
+        {
+            string rec = txtrecibo.Text.Trim();
+            consulta = false;
+            btnCancel_Click(null, null);
+            btnAlta_Click(null, null);
+            int idx = -1;
+            for (int i = 0; i < ticket.Items.Count && i < prod_clave.Items.Count; i++)
+            {
+                if (ticket.Items[i].ToString().Trim() == tk && prod_clave.Items[i].ToString().Trim() == prod) { idx = i; break; }
+            }
+            if (idx < 0)
+            {
+                MessageBox.Show("No se encontró el ticket " + tk + " con ese producto pendiente en báscula (puede que ya se haya usado).\r\n" +
+                                "Revise con Sistemas; el recibo provisional " + rec + " sigue sin completarse.", "AVISO", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                btnCancel_Click(null, null);
+                return true;
+            }
+            cbticket.SelectedIndex = idx;
+            CBLinIni_SelectionChangeCommitted(cbticket, EventArgs.Empty);
+            txtrecibo.Text = rec;   // se conserva el número del provisional (el guardado lo actualiza)
+            return true;
         }
 
         private void btnimpre_Click(object sender, EventArgs e)
