@@ -1112,7 +1112,10 @@ namespace Recepcion_MP
         {
             SqlCommand c = NuevoCmd(thisConnection, trx);
             c.CommandText = "select top 1 rmp_recibo from tb_mstr_recepcion_mp where rmp_estatus = 'P' and rmp_ticket = " + Q(ticket.SelectedItem.ToString().Trim()) +
-                            " and prod_clave = " + Q(txtprod_clave.Text) + " and rmp_flete = " + Q(txtflete.Text) + " order by rmp_recibo desc";
+                            " and prod_clave = " + Q(txtprod_clave.Text) + " and rmp_flete = " + Q(txtflete.Text) +
+                            // 02/12/2026 Un mismo ticket puede traer el mismo producto de distinta tabla/rancho: cada uno es otro recibo.
+                            " and rtrim(isnull(tbl_clave,'')) = " + Q(txttbl_clave.Text.Trim()) + " and rtrim(isnull(rch_clave,'')) = " + Q(txtrch_clave.Text.Trim()) +
+                            " order by rmp_recibo desc";
             object o = c.ExecuteScalar();
             return (o == null || o == DBNull.Value) ? 0 : Convert.ToInt32(o);
         }
@@ -3474,7 +3477,7 @@ namespace Recepcion_MP
                                 // 01/12/2026 Recibo provisional: sin muestra ni precios; no se imprime la hoja ni se manda correo/PDF de evaluación.
                                 string tkP = ticket.Items.Count > 0 ? ticket.Items[0].ToString().Trim() : "";
                                 string prodP = txtprod_clave.Text.Trim();
-                                string fleteP = txtflete.Text.Trim();
+                                string fleteP = txttbl_clave.Text.Trim();   // tabla del provisional (distingue renglones del mismo ticket/producto)
                                 if (MessageBox.Show("El recibo " + txtrecibo.Text + " es PROVISIONAL (etiquetas impresas antes de capturar la muestra).\r\n\r\n" +
                                                 "¿Desea completar la captura ahora? Se abrirá el Alta con el mismo ticket para capturar muestra, hoja, pata, moneda, etc. y guardar; se conserva el mismo número de recibo.\r\n\r\n" +
                                                 "Si elige No, solo se muestra en consulta (puede cancelarlo con CANCELAR RECIBO).", "AVISO", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes
@@ -3528,16 +3531,29 @@ namespace Recepcion_MP
 
         // 02/12/2026 Desde la consulta de un recibo provisional: reinicia la pantalla, entra a Alta y deja
         // seleccionado el mismo ticket/producto para que se carguen los datos de báscula, grids y campos editables.
-        private bool CompletarProvisional(string tk, string prod, string flete)
+        private bool CompletarProvisional(string tk, string prod, string tbl)
         {
             string rec = txtrecibo.Text.Trim();
             consulta = false;
             btnCancel_Click(null, null);
             btnAlta_Click(null, null);
-            int idx = -1;
-            for (int i = 0; i < ticket.Items.Count && i < prod_clave.Items.Count; i++)
+            // renglón de báscula (num_prod) de ese ticket/producto/tabla aún pendiente
+            string numP = "";
+            try
             {
-                if (ticket.Items[i].ToString().Trim() == tk && prod_clave.Items[i].ToString().Trim() == prod) { idx = i; break; }
+                thisConnection.Open();
+                SqlCommand c = NuevoCmd(thisConnection, null);
+                c.CommandText = "select top 1 num_prod from tb_det_recepcion_bascula where id_ticket = " + Q(tk) + " and prod_clave = " + Q(prod) +
+                                " and rtrim(isnull(id_tabla,'')) = " + Q(tbl) + " and estatus = 'P' order by num_prod";
+                object o = c.ExecuteScalar();
+                if (o != null && o != DBNull.Value) numP = o.ToString().Trim();
+            }
+            catch (Exception) { }
+            finally { thisConnection.Close(); }
+            int idx = -1;
+            for (int i = 0; i < ticket.Items.Count && i < prod_clave.Items.Count && i < prod_num.Items.Count; i++)
+            {
+                if (ticket.Items[i].ToString().Trim() == tk && prod_clave.Items[i].ToString().Trim() == prod && numP != "" && prod_num.Items[i].ToString().Trim() == numP) { idx = i; break; }
             }
             if (idx < 0)
             {
