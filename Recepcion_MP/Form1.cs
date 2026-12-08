@@ -1269,6 +1269,19 @@ namespace Recepcion_MP
                     cmd.CommandText = SqlUpdateMaestro(rec, true);
                     cmd.ExecuteNonQuery();
                 }
+                // 08/12/2026 MP puede corregir en pantalla la tabla/rancho/proveedor/cajas que trae la báscula. Se sincroniza el renglón
+                // pendiente de báscula con lo del provisional; si no, al completar (Alta/Consulta) no se encuentra el ticket
+                // ("No se encontró el ticket ... pendiente en báscula"). No toca estatus ni flete.
+                if (num_prod > 0)
+                {
+                    cmd = NuevoCmd(thisConnection, trx);
+                    cmd.CommandText = "update tb_det_recepcion_bascula set id_tabla = " + Q(txttbl_clave.Text) + ", tabla = " + Q(txttabla.Text) +
+                                      ", prov_clave = " + Q(txtprov_clave.Text) + ", rch_clave = " + Q(txtrch_clave.Text) +
+                                      ", cantidad = " + Dc(txtrmpnumenvase.Text) +
+                                      " where id_ticket = " + Q(ticket.SelectedItem.ToString().Trim()) + " and num_prod = " + num_prod +
+                                      " and prod_clave = " + Q(txtprod_clave.Text) + " and estatus = 'P'";
+                    cmd.ExecuteNonQuery();
+                }
                 trx.Commit();
                 trx = null;
                 thisConnection.Close();
